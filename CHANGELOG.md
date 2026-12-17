@@ -3,6 +3,29 @@
 All notable changes to RT Event Manager. Versioning follows semantic
 versioning (MAJOR.MINOR.PATCH).
 
+## [2.5.8] — 2026-12-17
+
+### Added
+- **Choose the columns of All Tickets and its Excel export.** A *Columns* panel
+  shows, hides and orders them; each admin has their own setting and the export
+  follows it. New columns: *Order Date* and *Email*.
+- **Choose which tickets are counted** in the All Tickets summary boxes, by
+  status and product (*Counted tickets*). Day tour and Staff tickets now have
+  their own type box.
+- **Find delegates on .WORLD.** RT Event → Delegates can read every national
+  board of the hosting family, find the National Presidents and National I.R.O.s
+  among the valid event tickets, and set the confirmed ones as delegates.
+
+### Changed
+- The Excel export uses the same column names and default order as the list.
+  *Date of Birth* and *Allergy details* are off until ticked under *Columns*.
+- Exported phone numbers keep their leading +, IDs their leading zeros, and
+  dates are real Excel dates.
+
+### Fixed
+- Names with accented capitals (e.g. "JÖRG") were not recognised as the same
+  person when looking for duplicate tickets.
+
 ## [2.5.7] — 2026-11-16
 
 ### Added

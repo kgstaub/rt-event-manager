@@ -76,7 +76,7 @@ class RT_Event_Manager_Delegate_Tour {
      * ------------------------------------------------------------------- */
 
     /** The account a ticket belongs to (owner, else the order's customer). */
-    private static function ticket_owner($ticket) {
+    public static function ticket_owner($ticket) {
         $owner = isset($ticket['owner_user_id']) ? absint($ticket['owner_user_id']) : 0;
         if (!$owner && !empty($ticket['order_id']) && function_exists('wc_get_order')) {
             $order = wc_get_order(absint($ticket['order_id']));
@@ -86,7 +86,7 @@ class RT_Event_Manager_Delegate_Tour {
     }
 
     /** Is this the account holder's own ticket (by name, else unnamed + .WORLD ID)? */
-    private static function is_owners_ticket($ticket, $user_id) {
+    public static function is_owners_ticket($ticket, $user_id) {
         $u = get_userdata($user_id);
         if (!$u) {
             return false;

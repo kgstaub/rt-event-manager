@@ -1,6 +1,6 @@
 # RT Event Manager
 
-[![Version](https://img.shields.io/badge/version-2.5.7-blue?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.5.8-blue?style=flat-square)](CHANGELOG.md)
 [![Tests · WordPress 7.x](https://img.shields.io/badge/WordPress%207.x-Tests%20Passing-brightgreen?style=flat-square&logo=wordpress&logoColor=white&labelColor=21759B)](#requirements)
 [![Tests · WooCommerce 11.x](https://img.shields.io/badge/WooCommerce%2011.x-Tests%20Passing-brightgreen?style=flat-square&logo=woocommerce&logoColor=white&labelColor=7F54B3)](#requirements)
 [![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue?style=flat-square)](https://www.gnu.org/licenses/gpl-2.0.html)
@@ -19,7 +19,7 @@ open support requests through a **FreeScout helpdesk** tab, and numbered
 with a printable windscreen permit that staff verify in the check-in app. It also bundles a *Sign in with .WORLD*
 SSO module for Round Table's identity providers.
 
-- **Version:** 2.5.7
+- **Version:** 2.5.8
 - **Requires:** WordPress 5.0+, PHP 7.4+, WooCommerce 5.0+
 - **Tested up to:** WordPress 7.x, WooCommerce 11.x
 - **License:** GPL-2.0-or-later
@@ -101,6 +101,14 @@ SSO module for Round Table's identity providers.
   delegate status only once their association is filled in; admins signed in to
   .WORLD (Group Import) can look up a requester's association from the pending
   list (*Find association on .WORLD* → *Use this association*).
+- **Find delegates on .WORLD** (*RT Event → Delegates*) — with the Group
+  Import's .WORLD sign-in, reads the national board of every association in the
+  hosting family and looks for its National President and National I.R.O. among
+  all valid (and checked-in) event tickets. People are matched by .WORLD member
+  ID, shared email, or name; name-only matches are left unticked. Nothing
+  changes until an admin confirms the ticked people, and the usual delegate
+  rules apply. Board titles it did not recognise are listed, and can be mapped
+  with the `rt_event_manager_delegate_scan_role` filter.
 - **Helpdesk (FreeScout)** — a *Get help* portal tab where members open
   topic-tagged support tickets and continue them in a chat-style view, with file
   attachments both ways and an unread-reply badge.
@@ -516,6 +524,16 @@ The plugin's admin menus are grouped in their own section directly under
 | Google Wallet                | `rt-event-manager-google-wallet`|
 | .WORLD SSO                   | `world-sso`                     |
 
+**All Tickets** has two per-admin settings above the list:
+
+- **Columns** — tick the columns to show and put them in order. The Excel
+  export uses the same columns in the same order. *Date of Birth* and *Allergy
+  details* are available but off by default; while *Allergy details* is off,
+  the details are added to *Dietary*. *Email* is the account the ticket belongs
+  to, else the buyer's billing email.
+- **Counted tickets** — the statuses and products the summary boxes count
+  (default: Valid and Draft, all products). It does not affect the list.
+
 All self-posting admin pages use Post/Redirect/Get, so refreshing after a save
 never re-submits the form.
 
@@ -641,7 +659,7 @@ after 2.1.0 ships as 2.1.6. Keep the plugin header `Version:`, the
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history and
 [RELEASE_NOTES.md](RELEASE_NOTES.md) for the latest highlights. The current
-release is **2.5.7**.
+release is **2.5.8**.
 
 ---
 
