@@ -3,6 +3,14 @@
 All notable changes to RT Event Manager. Versioning follows semantic
 versioning (MAJOR.MINOR.PATCH).
 
+## [2.5.9] — 2026-12-17
+
+### Fixed
+- **The .WORLD delegate scan stopped with "The hosting family was not found on
+  .WORLD".** The family is now identified by the family number on its .WORLD
+  level instead of only by its path. If it still cannot be found, the message
+  lists the families .WORLD returned.
+
 ## [2.5.8] — 2026-12-17
 
 ### Added

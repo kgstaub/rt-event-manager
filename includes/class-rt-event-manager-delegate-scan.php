@@ -229,6 +229,9 @@ class RT_Event_Manager_Delegate_Scan {
                     'functions' => array_values(array_unique(array_filter(wp_list_pluck($board['members'], 'function')))),
                 );
             }
+        } else {
+            $state['denied']   = 0;
+            $state['errors'][] = $level['name'] . ': ' . __('not a national association on .WORLD', 'rt-event-manager');
         }
         array_shift($state['queue']);
         if (!$state['queue']) {

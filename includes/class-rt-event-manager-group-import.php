@@ -431,27 +431,77 @@ class RT_Event_Manager_Group_Import {
         if (is_wp_error($families)) {
             return $families;
         }
-        $root = 0;
-        foreach ((array) $families as $f) {
-            if (is_array($f) && !empty($f['id']) && self::parse_family(trim(self::pick($f, array('path')), '/')) === (string) $family) {
-                $root = absint($f['id']);
-                break;
-            }
-        }
-        if (!$root) {
-            return new WP_Error('no_family', __('The hosting family was not found on .WORLD.', 'rt-event-manager'), array('status' => 404));
-        }
-        $level = $this->api('GET', 'directory/' . $root . '/', null, $session);
+        $level = $this->find_family_level($session, (array) $families, (string) $family);
         if (is_wp_error($level)) {
             return $level;
         }
         $out = array();
         foreach ((array) (isset($level['children']) ? $level['children'] : array()) as $c) {
-            if (is_array($c) && !empty($c['id']) && (!isset($c['sync_level']) || 3 === (int) $c['sync_level'])) {
+            // Clubs and areas are never associations; anything else is checked
+            // when its board is read.
+            if (is_array($c) && !empty($c['id']) && !in_array(isset($c['sync_level']) ? (int) $c['sync_level'] : 0, array(1, 2), true)) {
                 $out[] = array('id' => absint($c['id']), 'name' => isset($c['name']) ? (string) $c['name'] : '#' . $c['id']);
             }
         }
         return $out ? $out : new WP_Error('empty', __('.WORLD returned no associations for the hosting family.', 'rt-event-manager'), array('status' => 404));
+    }
+
+    /**
+     * A family's international level, with its details. The level's own
+     * sync_family decides; path and name are only used when .WORLD leaves
+     * that out.
+     *
+     * @return array|WP_Error
+     */
+    private function find_family_level($session, $families, $family) {
+        $names = array(
+            '0' => '/round\s*table|^rti?\b/i',
+            '1' => '/\b41\b/i',
+            '2' => '/ladies|^lci?\b/i',
+            '3' => '/agora|^aci?\b/i',
+            '4' => '/tangent|^tci?\b/i',
+        );
+        // Likely ones first, so usually a single level is read.
+        $likely = array();
+        $others = array();
+        $seen   = array();
+        foreach ($families as $f) {
+            if (!is_array($f) || empty($f['id'])) {
+                continue;
+            }
+            $name   = self::pick($f, array('name'));
+            $seen[] = '' !== $name ? $name : '#' . $f['id'];
+            $path   = explode('/', trim(self::pick($f, array('path')), '/'));
+            $fits   = isset($f['sync_family']) && is_numeric($f['sync_family'])
+                ? (string) (int) $f['sync_family'] === $family
+                : (self::parse_family($path[0]) === $family || (isset($names[$family]) && preg_match($names[$family], $name)));
+            if ($fits) {
+                $likely[] = absint($f['id']);
+            } else {
+                $others[] = absint($f['id']);
+            }
+        }
+        foreach (array_merge($likely, $others) as $id) {
+            $level = $this->api('GET', 'directory/' . $id . '/', null, $session);
+            if (is_wp_error($level)) {
+                $data = $level->get_error_data();
+                if (in_array($id, $likely, true) || !in_array(isset($data['status']) ? (int) $data['status'] : 0, array(403, 404), true)) {
+                    return $level;
+                }
+                continue; // another family this account may not read
+            }
+            $is = isset($level['sync_family']) && is_numeric($level['sync_family'])
+                ? (string) (int) $level['sync_family'] === $family
+                : in_array($id, $likely, true);
+            if ($is) {
+                return $level;
+            }
+        }
+        return new WP_Error('no_family', sprintf(
+            /* translators: %s: family names */
+            __('The hosting family was not found on .WORLD. Families returned: %s', 'rt-event-manager'),
+            $seen ? implode(', ', $seen) : __('none', 'rt-event-manager')
+        ), array('status' => 404));
     }
 
     /**
