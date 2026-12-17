@@ -1610,11 +1610,11 @@
             rgba(30, 60, 120, 0.20) 26%,
             rgba(4, 10, 30, 0) 62%),
         repeating-linear-gradient(112deg,
-            rgba(0, 2, 10, 0.88) 0%,
-            rgba(25, 45, 95, 0.6) 5%,
-            rgba(120, 160, 225, 0.7) 9%,
-            rgba(25, 45, 95, 0.6) 13%,
-            rgba(0, 2, 10, 0.88) 18%);
+            rgba(0, 2, 10, 0.88) calc(var(--sheen) * -1.404),
+            rgba(25, 45, 95, 0.6) calc(var(--sheen) * -1.404 + 13%),
+            rgba(120, 160, 225, 0.7) calc(var(--sheen) * -1.404 + 23.4%),
+            rgba(25, 45, 95, 0.6) calc(var(--sheen) * -1.404 + 33.8%),
+            rgba(0, 2, 10, 0.88) calc(var(--sheen) * -1.404 + 46.8%));
 }
 
 /* Future member (minor) tickets: cream/secondary card with primary-red labels,
@@ -1636,11 +1636,11 @@
             rgba(70, 46, 0, 0.28) 26%,
             rgba(40, 26, 0, 0) 62%),
         repeating-linear-gradient(112deg,
-            rgba(35, 22, 0, 0.8) 0%,
-            rgba(90, 62, 10, 0.6) 5%,
-            rgba(150, 112, 36, 0.7) 9%,
-            rgba(90, 62, 10, 0.6) 13%,
-            rgba(35, 22, 0, 0.8) 18%);
+            rgba(35, 22, 0, 0.8) calc(var(--sheen) * -1.404),
+            rgba(90, 62, 10, 0.6) calc(var(--sheen) * -1.404 + 13%),
+            rgba(150, 112, 36, 0.7) calc(var(--sheen) * -1.404 + 23.4%),
+            rgba(90, 62, 10, 0.6) calc(var(--sheen) * -1.404 + 33.8%),
+            rgba(35, 22, 0, 0.8) calc(var(--sheen) * -1.404 + 46.8%));
 }
 /* Partial main-event admission (valid only for part of the event): an
  * emerald-green card + a green holographic foil (only the gradient colours
@@ -1654,11 +1654,11 @@
             rgba(20, 120, 80, 0.20) 26%,
             rgba(0, 30, 18, 0) 62%),
         repeating-linear-gradient(112deg,
-            rgba(0, 20, 12, 0.88) 0%,
-            rgba(15, 90, 60, 0.6) 5%,
-            rgba(120, 220, 170, 0.7) 9%,
-            rgba(15, 90, 60, 0.6) 13%,
-            rgba(0, 20, 12, 0.88) 18%);
+            rgba(0, 20, 12, 0.88) calc(var(--sheen) * -1.404),
+            rgba(15, 90, 60, 0.6) calc(var(--sheen) * -1.404 + 13%),
+            rgba(120, 220, 170, 0.7) calc(var(--sheen) * -1.404 + 23.4%),
+            rgba(15, 90, 60, 0.6) calc(var(--sheen) * -1.404 + 33.8%),
+            rgba(0, 20, 12, 0.88) calc(var(--sheen) * -1.404 + 46.8%));
 }
 
 .rtacc-ticket-wallet { margin: -2px 0 2px; position: relative; z-index: 4; }
@@ -1688,15 +1688,18 @@
             rgba(150, 20, 50, 0.15) 28%,
             rgba(40, 0, 12, 0) 62%),
         repeating-linear-gradient(112deg,
-            rgba(0, 0, 0, 0.88) 0%,
-            rgba(70, 0, 20, 0.62) 5%,
-            rgba(255, 150, 172, 0.92) 9%,
-            rgba(70, 0, 20, 0.62) 13%,
-            rgba(0, 0, 0, 0.88) 18%);
-    background-size: 150% 150%, 260% 260%;
+            rgba(0, 0, 0, 0.88) calc(var(--sheen) * -1.404),
+            rgba(70, 0, 20, 0.62) calc(var(--sheen) * -1.404 + 13%),
+            rgba(255, 150, 172, 0.92) calc(var(--sheen) * -1.404 + 23.4%),
+            rgba(70, 0, 20, 0.62) calc(var(--sheen) * -1.404 + 33.8%),
+            rgba(0, 0, 0, 0.88) calc(var(--sheen) * -1.404 + 46.8%));
+    background-size: 150% 150%, 100% 100%;
     /* Glare tracks the pointer/scroll (--rtx/--rty); the spectrum sweeps on
-     * --sheen (animated below), so the foil always catches the light. */
-    background-position: var(--rtx) var(--rty), var(--sheen) 50%;
+     * --sheen (animated below), so the foil always catches the light.
+     * The light band is one repeating gradient that moves by shifting its own
+     * colour stops, so it has no tile edge. 0% to 200% shifts it by exactly six
+     * 46.8% repeats, so the loop has no jump either. */
+    background-position: var(--rtx) var(--rty), 0 0;
     background-blend-mode: screen;
     /* Overlay darkens the unlit micro-print (multiply on the dark stops) while
      * the moving band still lights up (screen on the bright stop). */

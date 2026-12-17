@@ -40,6 +40,8 @@ class RT_Event_Manager_Delegate_Tour {
         add_action('woocommerce_product_options_general_product_data', array($this, 'product_fields'));
         add_action('woocommerce_process_product_meta', array($this, 'save_product_fields'));
 
+        add_action('admin_notices', array($this, 'setup_notice'));
+
         // Not sold outside the event account.
         add_filter('woocommerce_product_is_visible', array($this, 'hide_from_catalog'), 20, 2);
         add_action('woocommerce_before_add_to_cart_form', array($this, 'product_page_notice'));
@@ -62,13 +64,78 @@ class RT_Event_Manager_Delegate_Tour {
         woocommerce_wp_checkbox(array(
             'id'          => self::META,
             'label'       => __('Delegates only', 'rt-event-manager'),
-            'description' => __('Day tours: only confirmed delegates can book this tour, and only from the Day Tours tab of their event account. Hidden from the shop and search.', 'rt-event-manager'),
+            'description' => __('Day tours: only confirmed delegates can book this tour, and only from the Day Tours tab of their event account. Hidden from the shop and search. Needs a price (0 if it is free), otherwise delegates do not see it.', 'rt-event-manager'),
         ));
         echo '</div>';
     }
 
     public function save_product_fields($product_id) {
         update_post_meta($product_id, self::META, isset($_POST[self::META]) ? 'yes' : 'no');
+    }
+
+    /**
+     * Why delegates cannot see a delegates-only tour, or '' when they can. Keep
+     * in step with RT_Event_Manager_Account::render_delegate_tour_cta().
+     */
+    public static function setup_problem($product_id) {
+        $product = wc_get_product($product_id);
+        if (!$product) {
+            return '';
+        }
+        if ('publish' !== $product->get_status()) {
+            return __('it is not published', 'rt-event-manager');
+        }
+        if (!RT_Event_Manager::is_daytour_product($product_id)) {
+            return __('it is not in the day tour category', 'rt-event-manager');
+        }
+        if ($product->is_type('variable') || $product->is_type('make_to_order')) {
+            return __('it must be a simple product', 'rt-event-manager');
+        }
+        if ('' === (string) $product->get_price()) {
+            return __('it has no price (enter 0 if it is free)', 'rt-event-manager');
+        }
+        if (!$product->is_purchasable()) {
+            return __('WooCommerce does not allow it to be purchased', 'rt-event-manager');
+        }
+        return '';
+    }
+
+    /** Warn on the Delegates page and the tour's own edit screen. */
+    public function setup_notice() {
+        if (!current_user_can('manage_woocommerce') || !class_exists('RT_Event_Manager')) {
+            return;
+        }
+        $screen = function_exists('get_current_screen') ? get_current_screen() : null;
+        $page   = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+        $ids    = array();
+        if ('rt-event-manager-delegates' === $page) {
+            $ids = get_posts(array(
+                'post_type'      => 'product',
+                'post_status'    => array('publish', 'private'),
+                'posts_per_page' => -1,
+                'fields'         => 'ids',
+                'meta_key'       => self::META,
+                'meta_value'     => 'yes',
+            ));
+        } elseif ($screen && 'product' === $screen->id && !empty($_GET['post']) && self::is_delegate_tour($_GET['post'])) {
+            $ids = array(absint($_GET['post']));
+        }
+        foreach ($ids as $id) {
+            $problem = self::setup_problem($id);
+            if ('' === $problem) {
+                continue;
+            }
+            echo '<div class="notice notice-warning"><p>' . esc_html(sprintf(
+                /* translators: 1: tour name, 2: reason */
+                __('Delegates cannot see the day tour “%1$s”: %2$s.', 'rt-event-manager'),
+                get_the_title($id),
+                $problem
+            ));
+            if ('rt-event-manager-delegates' === $page) {
+                echo ' <a href="' . esc_url(get_edit_post_link($id, 'raw')) . '">' . esc_html__('Edit the tour', 'rt-event-manager') . '</a>';
+            }
+            echo '</p></div>';
+        }
     }
 
     /* ---------------------------------------------------------------------

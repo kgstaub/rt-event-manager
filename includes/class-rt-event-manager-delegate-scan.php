@@ -9,7 +9,9 @@
  * Nothing is changed by the scan itself.
  *
  * Boards are read one per request, so a long list of associations cannot run
- * into a PHP timeout and a .WORLD rate limit only pauses the scan.
+ * into a PHP timeout and a .WORLD rate limit only pauses the scan. A board that
+ * does not answer is tried again at the end, then listed as unread; an
+ * interrupted scan can be continued.
  *
  * @package RT_Event_Manager
  */
@@ -19,6 +21,10 @@ defined('ABSPATH') || exit;
 class RT_Event_Manager_Delegate_Scan {
 
     const NONCE = 'rti_delegate_scan';
+
+    /** Attempts per board, and boards in a row without an answer, before giving up. */
+    const MAX_TRIES  = 3;
+    const MAX_SILENT = 5;
 
     private static $instance = null;
 
@@ -179,18 +185,58 @@ class RT_Event_Manager_Delegate_Scan {
         }
 
         $state = self::state();
+        if ($state && !empty($_POST['unread'])) {
+            // Read the boards that failed once more; keep everything found.
+            $keep = array();
+            foreach ($state['errors'] as $e) {
+                if (is_array($e) && $e['id']) {
+                    $state['queue'][] = array('id' => $e['id'], 'name' => $e['name']);
+                } else {
+                    $keep[] = $e;
+                }
+            }
+            $state['errors']   = $keep;
+            $state['finished'] = 0;
+        }
         if (!$state || empty($state['queue'])) {
             wp_send_json_error(array('message' => __('The scan is no longer available. Please start it again.', 'rt-event-manager')));
         }
-        $level = $state['queue'][0];
-        $board = $gi->world_national_board($level['id'], $state['family']);
+        $state += array('silent' => 0);
+        $level  = $state['queue'][0];
+        $tries  = isset($level['tries']) ? (int) $level['tries'] : 0;
+        // Counted before reading, so a request the server itself cuts off
+        // counts too and cannot block the scan for good.
+        $state['queue'][0]['tries'] = $tries + 1;
+        self::save($state);
+        $board = $tries < self::MAX_TRIES
+            ? $gi->world_national_board($level['id'], $state['family'], $tries ? 35 : 25)
+            : new WP_Error('no_answer', __('.WORLD did not answer', 'rt-event-manager'));
+        $last  = $tries + 1 >= self::MAX_TRIES;
+        if (is_wp_error($board) && self::no_answer($board)) {
+            $state['silent']++;
+            if (!$last) {
+                // Slow right now: try it again after the others.
+                $state['queue'][] = $state['queue'][0];
+                array_shift($state['queue']);
+            } else {
+                $state['errors'][] = array('id' => $level['id'], 'name' => $level['name'], 'message' => __('.WORLD did not answer', 'rt-event-manager'));
+                array_shift($state['queue']);
+            }
+            if ($state['silent'] >= self::MAX_SILENT && $state['queue']) {
+                $state['silent'] = 0;
+                self::save($state);
+                wp_send_json_error(array('message' => __('.WORLD is not answering at the moment. Please continue later.', 'rt-event-manager'), 'wait' => 0));
+            }
+            $this->step_done($state);
+        }
+        $state['silent'] = 0;
         if (is_wp_error($board)) {
             $status = self::http_status($board);
             $state['denied'] = 403 === $status ? $state['denied'] + 1 : 0;
-            if (in_array($status, array(0, 401, 429), true) || $state['denied'] >= 3) {
-                $this->fail($board); // the association stays in the queue
+            if (in_array($status, array(401, 429), true) || $state['denied'] >= 3) {
+                $this->fail($board, $state, $tries); // the association stays in the queue
             }
-            $state['errors'][] = $level['name'] . ': ' . $board->get_error_message();
+            $state['errors'][] = array('id' => $level['id'], 'name' => $level['name'], 'message' => $board->get_error_message());
         } elseif ($board['national']) {
             $state['denied'] = 0;
             $count = 0;
@@ -214,10 +260,10 @@ class RT_Event_Manager_Delegate_Scan {
                 if ('id' !== $match['by'] && '' !== $officer['member_id']) {
                     $emails = $gi->world_member_emails($officer['member_id']);
                     if (is_wp_error($emails)) {
-                        if (in_array(self::http_status($emails), array(0, 401, 429), true)) {
-                            $this->fail($emails);
+                        if (in_array(self::http_status($emails), array(401, 429), true)) {
+                            $this->fail($emails, $state, $tries);
                         }
-                        $emails = array(); // private profile
+                        $emails = array(); // private or no answer: go by the name
                     }
                     $officer['emails'] = $emails;
                 }
@@ -231,9 +277,14 @@ class RT_Event_Manager_Delegate_Scan {
             }
         } else {
             $state['denied']   = 0;
-            $state['errors'][] = $level['name'] . ': ' . __('not a national association on .WORLD', 'rt-event-manager');
+            $state['errors'][] = array('id' => 0, 'name' => $level['name'], 'message' => __('not a national association on .WORLD', 'rt-event-manager'));
         }
         array_shift($state['queue']);
+        $this->step_done($state);
+    }
+
+    /** Save the progress and report it to the page. */
+    private function step_done($state) {
         if (!$state['queue']) {
             $state['finished'] = time();
         }
@@ -245,13 +296,29 @@ class RT_Event_Manager_Delegate_Scan {
         ));
     }
 
+    /** Timeout, connection problem or a .WORLD server error. */
+    private static function no_answer($error) {
+        $status = self::http_status($error);
+        return 0 === $status || $status >= 500;
+    }
+
     private static function http_status($error) {
         $data = $error->get_error_data();
         return is_array($data) && isset($data['status']) ? (int) $data['status'] : 0;
     }
 
-    /** Stop a step; `wait` tells the page to pause and repeat it. */
-    private function fail($error) {
+    /**
+     * Stop a step; `wait` tells the page to pause and repeat it. This is not
+     * the board's fault, so the attempt is not counted ($state as saved).
+     */
+    private function fail($error, $state = null, $tries = 0) {
+        if ($state) {
+            $saved = self::state();
+            if ($saved && $saved['queue']) {
+                $saved['queue'][0]['tries'] = $tries;
+                self::save($saved);
+            }
+        }
         wp_send_json_error(array(
             'message' => $error->get_error_message(),
             'wait'    => 429 === self::http_status($error) ? 60 : 0,
@@ -349,13 +416,27 @@ class RT_Event_Manager_Delegate_Scan {
 
         $state = self::state();
         if (RT_Event_Manager_Group_Import::instance()->has_world_session()) {
-            $again = $state && $state['finished'];
-            echo '<p><button type="button" class="button' . ($again ? '' : ' button-primary') . '" id="rti-dl-scan">' . ($again ? esc_html__('Scan again', 'rt-event-manager') : esc_html__('Scan national boards', 'rt-event-manager')) . '</button> <progress id="rti-dl-progress" value="0" max="1" hidden></progress> <span id="rti-dl-status" role="status"></span></p>';
+            $again  = $state && $state['finished'];
+            $paused = $state && $state['queue'];
+            $unread = $again && array_filter($state['errors'], function ($e) {
+                return is_array($e) && $e['id'];
+            });
+            echo '<p>';
+            if ($paused) {
+                echo '<button type="button" class="button button-primary" data-rti-scan="">' . esc_html(sprintf(
+                    /* translators: 1: boards read, 2: boards in total */
+                    __('Continue scan (%1$d of %2$d read)', 'rt-event-manager'),
+                    $state['total'] - count($state['queue']), $state['total']
+                )) . '</button> ';
+            } elseif ($unread) {
+                echo '<button type="button" class="button button-primary" data-rti-scan="unread">' . esc_html__('Try the unread boards again', 'rt-event-manager') . '</button> ';
+            }
+            echo '<button type="button" class="button' . ($again || $paused ? '' : ' button-primary') . '" data-rti-scan="start">' . ($again || $paused ? esc_html__('Start a new scan', 'rt-event-manager') : esc_html__('Scan national boards', 'rt-event-manager')) . '</button> <progress id="rti-dl-progress" value="0" max="1" hidden></progress> <span id="rti-dl-status" role="status"></span></p>';
             $this->script();
         } else {
             echo '<p><a class="button" href="' . esc_url(RT_Event_Manager_Group_Import::world_signin_url()) . '">' . esc_html__('Sign in to .WORLD on the Group Import page', 'rt-event-manager') . '</a></p>';
         }
-        if ($state && $state['finished']) {
+        if ($state && ($state['finished'] || $state['officers'])) {
             $this->render_results($state);
         }
     }
@@ -398,7 +479,7 @@ class RT_Event_Manager_Delegate_Scan {
         echo '<p><strong>' . esc_html(sprintf(
             /* translators: 1: associations, 2: board members found, 3: of those with a ticket, 4: date */
             __('%1$d associations read on %4$s: %2$d National Presidents and I.R.O.s found, %3$d with a valid ticket.', 'rt-event-manager'),
-            $state['total'] - count($state['errors']), count($state['officers']), $found, wp_date(get_option('date_format') . ' ' . get_option('time_format'), $state['finished'])
+            $state['total'] - count($state['errors']) - count($state['queue']), count($state['officers']), $found, wp_date(get_option('date_format') . ' ' . get_option('time_format'), $state['finished'] ? $state['finished'] : time())
         )) . '</strong></p>';
 
         if ('' !== $rows) {
@@ -421,7 +502,11 @@ class RT_Event_Manager_Delegate_Scan {
         }
         $this->render_list(__('No valid ticket found (%d)', 'rt-event-manager'), $missing);
         $this->render_list(__('Boards without a recognised President or I.R.O. (%d)', 'rt-event-manager'), $none);
-        $this->render_list(__('Boards that could not be read (%d)', 'rt-event-manager'), $state['errors']);
+        $errors = array();
+        foreach ($state['errors'] as $e) {
+            $errors[] = is_array($e) ? $e['name'] . ': ' . $e['message'] : $e;
+        }
+        $this->render_list(__('Boards that could not be read (%d)', 'rt-event-manager'), $errors);
     }
 
     private function render_list($title, $items) {
@@ -441,7 +526,7 @@ class RT_Event_Manager_Delegate_Scan {
             'nonce' => wp_create_nonce(self::NONCE),
             /* translators: 1: boards read, 2: boards in total */
             'step'  => __('Reading national boards: %1$d of %2$d…', 'rt-event-manager'),
-            'start' => __('Loading the associations…', 'rt-event-manager'),
+            'start' => __('Reading from .WORLD…', 'rt-event-manager'),
             /* translators: %d: seconds */
             'wait'  => __('.WORLD asked us to slow down. Continuing in %d seconds…', 'rt-event-manager'),
             'error' => __('The scan stopped because the server did not answer.', 'rt-event-manager'),
@@ -451,9 +536,10 @@ class RT_Event_Manager_Delegate_Scan {
         <script>
         (function () {
             var cfg = <?php echo wp_json_encode($cfg, JSON_HEX_TAG | JSON_HEX_AMP); ?>;
-            var btn = document.getElementById('rti-dl-scan'), bar = document.getElementById('rti-dl-progress'), out = document.getElementById('rti-dl-status');
-            var started = false;
-            function stop(message) { out.textContent = message; btn.disabled = false; btn.textContent = cfg.retry; }
+            var btns = document.querySelectorAll('[data-rti-scan]'), btn, bar = document.getElementById('rti-dl-progress'), out = document.getElementById('rti-dl-status');
+            var mode = '', lost = 0;
+            function busy(on) { btns.forEach(function (b) { b.disabled = on; }); }
+            function stop(message) { out.textContent = message; busy(false); btn.textContent = cfg.retry; btn.setAttribute('data-rti-scan', mode); }
             function wait(sec) {
                 if (sec <= 0) { return call(); }
                 out.textContent = cfg.wait.replace('%d', sec);
@@ -461,21 +547,24 @@ class RT_Event_Manager_Delegate_Scan {
             }
             function call() {
                 var body = new URLSearchParams({ action: 'rti_delegate_scan', _ajax_nonce: cfg.nonce });
-                if (!started) { body.append('start', '1'); }
+                if (mode) { body.append(mode, '1'); }
                 fetch(cfg.url, { method: 'POST', credentials: 'same-origin', body: body })
                     .then(function (r) { return r.json(); })
                     .then(function (r) {
                         var d = r.data || {};
                         if (!r.success) { return d.wait ? wait(d.wait) : stop(d.message || cfg.error); }
-                        started = true;
+                        mode = ''; lost = 0;
                         bar.hidden = false; bar.max = d.total; bar.value = d.done;
                         out.textContent = cfg.step.replace('%1$d', d.done).replace('%2$d', d.total);
                         if (d.finished) { window.location.reload(); } else { call(); }
                     })
-                    .catch(function () { stop(cfg.error); });
+                    // Our own server gave up on the request: repeat the step a few times.
+                    .catch(function () { if (++lost < 4) { setTimeout(call, 3000); } else { lost = 0; stop(cfg.error); } });
             }
             // After an error the button continues where the scan stopped.
-            btn.addEventListener('click', function () { btn.disabled = true; out.textContent = cfg.start; call(); });
+            btns.forEach(function (b) {
+                b.addEventListener('click', function () { btn = b; mode = b.getAttribute('data-rti-scan'); busy(true); out.textContent = cfg.start; call(); });
+            });
         })();
         </script>
         <?php
