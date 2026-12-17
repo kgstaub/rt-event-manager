@@ -261,12 +261,13 @@ class RT_Event_Manager_Group_Import {
      * @param array|null $body
      * @param array|null $session {token, base}; null for unauthenticated calls.
      * @param string     $base   API base when no session is given.
+     * @param int        $timeout Seconds to wait for an answer.
      */
-    private function api($method, $path, $body = null, $session = null, $base = '') {
+    private function api($method, $path, $body = null, $session = null, $base = '', $timeout = 25) {
         $base = $session ? $session['base'] : ($base ? $base : self::API_PROD);
         $args = array(
             'method'  => $method,
-            'timeout' => 25,
+            'timeout' => $timeout,
             'headers' => array(
                 'Accept'       => 'application/json',
                 'Content-Type' => 'application/json',
@@ -509,12 +510,12 @@ class RT_Event_Manager_Group_Import {
      *
      * @return array|WP_Error { national: bool, association, domain, members: board entries }
      */
-    public function world_national_board($level_id, $family) {
+    public function world_national_board($level_id, $family, $timeout = 25) {
         $session = $this->world_session();
         if (!$session) {
             return self::no_session_error();
         }
-        $level = $this->api('GET', 'directory/' . absint($level_id) . '/', null, $session);
+        $level = $this->api('GET', 'directory/' . absint($level_id) . '/', null, $session, '', $timeout);
         if (is_wp_error($level)) {
             return $level;
         }
@@ -542,7 +543,7 @@ class RT_Event_Manager_Group_Import {
         if (!$session) {
             return self::no_session_error();
         }
-        $profile = $this->api('GET', 'members/' . rawurlencode($member_id) . '/', null, $session);
+        $profile = $this->api('GET', 'members/' . rawurlencode($member_id) . '/', null, $session, '', 10);
         if (is_wp_error($profile)) {
             return $profile;
         }

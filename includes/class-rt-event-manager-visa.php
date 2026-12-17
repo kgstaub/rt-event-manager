@@ -129,17 +129,19 @@ class RT_Event_Manager_Visa {
  .bad{background:#8c1c13;}
  /* Dark-emerald holographic foil on the "issued" bar. */
  .ok{background:#0b3d2e;}
+ @property --sheen{syntax:'<percentage>';inherits:false;initial-value:0%;}
  .ok::before{content:"";position:absolute;inset:0;z-index:1;
    background:repeating-linear-gradient(115deg,
-     rgba(0,0,0,.30) 0%, rgba(16,90,64,.55) 5%, rgba(120,235,180,.9) 9%,
-     rgba(16,90,64,.55) 13%, rgba(0,0,0,.30) 18%);
-   background-size:260% 260%;mix-blend-mode:screen;opacity:.55;
+     rgba(0,0,0,.30) calc(var(--sheen) * -1.404), rgba(16,90,64,.55) calc(var(--sheen) * -1.404 + 13%),
+     rgba(120,235,180,.9) calc(var(--sheen) * -1.404 + 23.4%), rgba(16,90,64,.55) calc(var(--sheen) * -1.404 + 33.8%),
+     rgba(0,0,0,.30) calc(var(--sheen) * -1.404 + 46.8%));
+   mix-blend-mode:screen;opacity:.55;
    animation:rtem-holo 21s linear infinite;}
  .ok::after{content:"";position:absolute;inset:0;z-index:1;
    background-image:url('<?php echo esc_url($rondel_url); ?>');
    background-size:44px 44px;background-repeat:repeat;
    opacity:.08;mix-blend-mode:screen;}
- @keyframes rtem-holo{from{background-position:0% 50%;}to{background-position:200% 50%;}}
+ @keyframes rtem-holo{from{--sheen:0%;}to{--sheen:200%;}}
  @media (prefers-reduced-motion:reduce){.ok::before{animation:none;}}
  .head h1{margin:0;font-size:18px;} .body{padding:20px 24px;}
  table{width:100%;border-collapse:collapse;margin:8px 0 16px;} td{padding:6px 4px;border-bottom:1px solid #eee;vertical-align:top;}

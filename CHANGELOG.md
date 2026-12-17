@@ -3,6 +3,24 @@
 All notable changes to RT Event Manager. Versioning follows semantic
 versioning (MAJOR.MINOR.PATCH).
 
+## [2.5.10] — 2026-12-17
+
+### Fixed
+- **One slow national board no longer stops the .WORLD delegate scan.** A board
+  that does not answer is tried again after the others, up to three times, then
+  listed under *Boards that could not be read*, where the unread ones can be
+  tried again on their own.
+- **The ticket's holographic foil no longer shows a vertical line** where its
+  light band repeated. The band also loops without a jump. The visa
+  verification page used the same band and is fixed too.
+
+### Added
+- An interrupted scan can be continued after reloading the page, and shows what
+  it has found so far.
+- **Warning when delegates cannot see a delegates-only day tour.** The
+  Delegates page and the tour's edit screen say why, for example when the tour
+  has no price (enter 0 if it is free).
+
 ## [2.5.9] — 2026-12-17
 
 ### Fixed
