@@ -302,7 +302,7 @@ class RT_Event_Manager_Group_Import {
             $msg = __('Access denied by .WORLD (your session may have expired, or you lack access to this level).', 'rt-event-manager');
         }
         $err_code = (is_array($data) && !empty($data['error_code'])) ? (string) $data['error_code'] : 'http_' . $code;
-        return new WP_Error($err_code, '' !== $msg ? $msg : sprintf(__('.WORLD API error (HTTP %d).', 'rt-event-manager'), $code));
+        return new WP_Error($err_code, '' !== $msg ? $msg : sprintf(__('.WORLD API error (HTTP %d).', 'rt-event-manager'), $code), array('status' => $code));
     }
 
     /** Families (top-level organisations) — cached per session. */
@@ -410,6 +410,107 @@ class RT_Event_Manager_Group_Import {
     /** Group Import page URL (for the .WORLD sign-in link). */
     public static function world_signin_url() {
         return add_query_arg(array('page' => self::PAGE_SLUG, 'source' => 'world'), admin_url('admin.php'));
+    }
+
+    private static function no_session_error() {
+        return new WP_Error('no_session', __('Sign in to .WORLD on the Group Import page first.', 'rt-event-manager'), array('status' => 401));
+    }
+
+    /**
+     * The national associations of a family (for the delegate scan).
+     *
+     * @param string $family Family id (0 = Round Table …).
+     * @return array[]|WP_Error { id, name }
+     */
+    public function world_associations($family) {
+        $session = $this->world_session();
+        if (!$session) {
+            return self::no_session_error();
+        }
+        $families = $this->world_families($session);
+        if (is_wp_error($families)) {
+            return $families;
+        }
+        $root = 0;
+        foreach ((array) $families as $f) {
+            if (is_array($f) && !empty($f['id']) && self::parse_family(trim(self::pick($f, array('path')), '/')) === (string) $family) {
+                $root = absint($f['id']);
+                break;
+            }
+        }
+        if (!$root) {
+            return new WP_Error('no_family', __('The hosting family was not found on .WORLD.', 'rt-event-manager'), array('status' => 404));
+        }
+        $level = $this->api('GET', 'directory/' . $root . '/', null, $session);
+        if (is_wp_error($level)) {
+            return $level;
+        }
+        $out = array();
+        foreach ((array) (isset($level['children']) ? $level['children'] : array()) as $c) {
+            if (is_array($c) && !empty($c['id']) && (!isset($c['sync_level']) || 3 === (int) $c['sync_level'])) {
+                $out[] = array('id' => absint($c['id']), 'name' => isset($c['name']) ? (string) $c['name'] : '#' . $c['id']);
+            }
+        }
+        return $out ? $out : new WP_Error('empty', __('.WORLD returned no associations for the hosting family.', 'rt-event-manager'), array('status' => 404));
+    }
+
+    /**
+     * A national association's board (for the delegate scan).
+     *
+     * @return array|WP_Error { national: bool, association, domain, members: board entries }
+     */
+    public function world_national_board($level_id, $family) {
+        $session = $this->world_session();
+        if (!$session) {
+            return self::no_session_error();
+        }
+        $level = $this->api('GET', 'directory/' . absint($level_id) . '/', null, $session);
+        if (is_wp_error($level)) {
+            return $level;
+        }
+        $domain = self::pick($level, array('subdomain'));
+        if ('' === $domain) {
+            $domain = self::code_from_path(self::pick($level, array('path')));
+        }
+        $members = array();
+        foreach ((array) (isset($level['board']) ? $level['board'] : array()) as $item) {
+            if (is_array($item)) {
+                $members[] = self::parse_board_entry($item);
+            }
+        }
+        return array(
+            'national'    => !isset($level['sync_level']) || 3 === (int) $level['sync_level'],
+            'association' => RT_Event_Manager::association_from_club($domain, (int) $family),
+            'domain'      => $domain,
+            'members'     => $members,
+        );
+    }
+
+    /** Email addresses a member shares on .WORLD. @return string[]|WP_Error */
+    public function world_member_emails($member_id) {
+        $session = $this->world_session();
+        if (!$session) {
+            return self::no_session_error();
+        }
+        $profile = $this->api('GET', 'members/' . rawurlencode($member_id) . '/', null, $session);
+        if (is_wp_error($profile)) {
+            return $profile;
+        }
+        $found = array();
+        self::collect($profile, 'email', $found);
+        return array_values(array_unique(array_filter(array_map('strtolower', $found), 'is_email')));
+    }
+
+    /** Accounts using any of these email addresses. @return int[] */
+    public static function user_ids_by_emails($emails) {
+        $ids = array();
+        foreach ((array) $emails as $em) {
+            $u = self::user_by_email($em);
+            if ($u) {
+                $ids[] = (int) $u->ID;
+            }
+        }
+        return array_unique($ids);
     }
 
     /**
@@ -1019,8 +1120,8 @@ class RT_Event_Manager_Group_Import {
     }
 
     /** Holder name normalised for comparison (case, accents, spacing). */
-    private static function norm_name($name) {
-        $name = remove_accents(strtolower(trim((string) $name)));
+    public static function norm_name($name) {
+        $name = strtolower(remove_accents(trim((string) $name)));
         return preg_replace('/\s+/', ' ', $name);
     }
 

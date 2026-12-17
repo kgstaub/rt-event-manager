@@ -4497,106 +4497,8 @@ class RT_Event_Manager {
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Tickets');
 
-        // Headers
-        $headers = array(
-            'Order ID',
-            'Ticket #',
-            'Product',
-            'Ticket Type',
-            'Status',
-            'Holder Name',
-            'Country',
-            'RTI Family',
-            'Club',
-            'Dietary',
-            '.WORLD ID',
-            'QR Code URL',
-            'Parent Ticket',
-            'Voucher',
-            'Phone',
-            'Function / Role',
-            'Ticket Phone',
-            'Date of Birth',
-            'Allergy details',
-        );
-
-        $col = 1;
-        foreach ($headers as $header) {
-            $sheet->setCellValueByColumnAndRow($col, 1, $header);
-            $col++;
-        }
-
-        // Style header row
-        $headerStyle = array(
-            'font' => array('bold' => true),
-            'fill' => array(
-                'fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
-                'startColor' => array('rgb' => 'CCCCCC'),
-            ),
-        );
-        $last_col_letter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($headers));
-        $sheet->getStyle('A1:' . $last_col_letter . '1')->applyFromArray($headerStyle);
-
-        // Data rows
-        $row = 2;
-        foreach ($tickets as $ticket) {
-            $order = wc_get_order($ticket['order_id']);
-            $billing_country = $order ? $order->get_billing_country() : '';
-
-            $family_label = '';
-            if ($ticket['rti_family'] !== '' && isset(self::$family_options[absint($ticket['rti_family'])])) {
-                $family_label = self::$family_options[absint($ticket['rti_family'])];
-            }
-
-            $dietary_label = $ticket['dietary'] ?: '';
-            if ($dietary_label === 'none') $dietary_label = 'None';
-            if ($dietary_label === 'vegetarian') $dietary_label = 'Vegetarian';
-            if ($dietary_label === 'allergies') $dietary_label = 'Allergies';
-            $allergy_details = isset($ticket['allergy_details']) ? $ticket['allergy_details'] : '';
-
-            // Ticket type (Event / Pretour / Future) and parent reference.
-            $ticket_type   = self::ticket_kind_label($ticket);
-            $parent_label  = self::ticket_parent_label($ticket);
-
-            // Buyer info (only on first ticket of each order)
-            $is_first_ticket = intval($ticket['ticket_index']) === 0;
-            $buyer_voucher  = '';
-            $buyer_phone    = '';
-            $buyer_function = '';
-            if ($is_first_ticket && $order) {
-                $coupon_codes   = $order->get_coupon_codes();
-                $buyer_voucher  = !empty($coupon_codes) ? implode(', ', $coupon_codes) : '';
-                $buyer_phone    = $order->get_billing_phone();
-                $buyer_function = $order->get_meta('_rti_function');
-            }
-
-            $sheet->setCellValueByColumnAndRow(1, $row, $ticket['order_id']);
-            $sheet->setCellValueByColumnAndRow(2, $row, intval($ticket['ticket_index']) + 1);
-            $sheet->setCellValueByColumnAndRow(3, $row, $ticket['product_name'] ?: '(deleted)');
-            $sheet->setCellValueByColumnAndRow(4, $row, $ticket_type);
-            $sheet->setCellValueByColumnAndRow(5, $row, ucfirst($ticket['status']));
-            $sheet->setCellValueByColumnAndRow(6, $row, $ticket['holder_name']);
-            $sheet->setCellValueByColumnAndRow(7, $row, $billing_country);
-            $sheet->setCellValueByColumnAndRow(8, $row, $family_label);
-            $sheet->setCellValueByColumnAndRow(9, $row, $ticket['rti_club']);
-            $sheet->setCellValueByColumnAndRow(10, $row, $dietary_label);
-            $sheet->setCellValueByColumnAndRow(11, $row, $ticket['world_id']);
-            $sheet->setCellValueByColumnAndRow(12, $row, $ticket['qr_code_url']);
-            $sheet->setCellValueByColumnAndRow(13, $row, $parent_label);
-            $sheet->setCellValueByColumnAndRow(14, $row, $buyer_voucher);
-            $sheet->setCellValueByColumnAndRow(15, $row, $buyer_phone);
-            $sheet->setCellValueByColumnAndRow(16, $row, $buyer_function);
-            $sheet->setCellValueByColumnAndRow(17, $row, isset($ticket['phone']) ? $ticket['phone'] : '');
-            $sheet->setCellValueByColumnAndRow(18, $row, isset($ticket['dob']) ? $ticket['dob'] : '');
-            $sheet->setCellValueByColumnAndRow(19, $row, $allergy_details);
-
-            $row++;
-        }
-
-        // Auto-size columns
-        foreach (range('A', $last_col_letter) as $columnID) {
-            $sheet->getColumnDimension($columnID)->setAutoSize(true);
-        }
+        // The same columns, in the same order, as this admin's All Tickets list.
+        RT_Event_Manager_Ticket_Columns::fill_sheet($sheet, $tickets);
 
         // Generate filename
         $filename = 'tickets-export-' . date('Y-m-d-His') . '.xlsx';
@@ -5045,7 +4947,7 @@ class RT_Event_Manager {
      * @param string $message Human-readable message.
      * @param string $type    'success' | 'error' | 'warning' | 'info'.
      */
-    private function set_admin_flash($message, $type = 'success') {
+    public function set_admin_flash($message, $type = 'success') {
         set_transient('rtem_admin_flash_' . get_current_user_id(), array('m' => $message, 't' => $type), 60);
     }
 
@@ -5163,6 +5065,10 @@ class RT_Event_Manager {
                 }
             }
             echo '</tbody></table>';
+        }
+
+        if (class_exists('RT_Event_Manager_Delegate_Scan')) {
+            RT_Event_Manager_Delegate_Scan::instance()->render();
         }
 
         // Current delegates.
@@ -5902,14 +5808,7 @@ class RT_Event_Manager {
         }
 
         // Status definitions
-        $status_labels = array(
-            'valid'      => __('Valid', 'rt-event-manager'),
-            'draft'      => __('Draft', 'rt-event-manager'),
-            'checked_in' => __('Checked In', 'rt-event-manager'),
-            'invalid'    => __('Invalid', 'rt-event-manager'),
-            'cancelled'  => __('Cancelled', 'rt-event-manager'),
-            'refunded'   => __('Refunded', 'rt-event-manager'),
-        );
+        $status_labels = RT_Event_Manager_Ticket_Columns::status_labels();
         $status_colors = array(
             'valid'      => '#00a32a',
             'draft'      => '#dba617',
@@ -6011,33 +5910,13 @@ class RT_Event_Manager {
             'order'          => 'ASC',
         ));
 
-        // Summary stats by status (only count valid + draft for KPI totals)
-        $stat_valid      = intval($wpdb->get_var("SELECT COUNT(*) FROM $tickets_table WHERE status = 'valid'"));
-        $stat_draft      = intval($wpdb->get_var("SELECT COUNT(*) FROM $tickets_table WHERE status = 'draft'"));
-        $stat_checked_in = intval($wpdb->get_var("SELECT COUNT(*) FROM $tickets_table WHERE status = 'checked_in'"));
-        $stat_invalid    = intval($wpdb->get_var("SELECT COUNT(*) FROM $tickets_table WHERE status = 'invalid'"));
-        $stat_total      = $stat_valid + $stat_draft; // Only valid + draft count towards total
-
-        // Tickets per RTI Family (only valid + draft)
-        $family_stats = $wpdb->get_results(
-            "SELECT rti_family, COUNT(*) AS cnt FROM $tickets_table WHERE status IN ('valid', 'draft') GROUP BY rti_family ORDER BY rti_family ASC",
-            ARRAY_A
-        );
-        $family_counts = array();
-        foreach ($family_stats as $fs) {
-            $family_counts[$fs['rti_family']] = intval($fs['cnt']);
-        }
-
-        // Tickets per Type (event / pretour / minor), only valid + draft.
-        $kind_stats = $wpdb->get_results(
-            "SELECT ticket_kind, COUNT(*) AS cnt FROM $tickets_table WHERE status IN ('valid', 'draft') GROUP BY ticket_kind",
-            ARRAY_A
-        );
-        $kind_counts = array(); // kind => count
-        foreach ($kind_stats as $ks) {
-            $kind = $ks['ticket_kind'] !== '' ? $ks['ticket_kind'] : 'event';
-            $kind_counts[$kind] = isset($kind_counts[$kind]) ? $kind_counts[$kind] + intval($ks['cnt']) : intval($ks['cnt']);
-        }
+        // Summary boxes: what they count is each admin's choice ("Counted tickets").
+        $counts        = RT_Event_Manager_Ticket_Counts::get();
+        $count_set     = RT_Event_Manager_Ticket_Counts::settings();
+        $family_counts = $counts['family'];
+        $kind_counts   = $counts['kind'];
+        // Always show the main statuses, plus any other one that is counted.
+        $stat_statuses = array_unique(array_merge(array('valid', 'draft', 'checked_in', 'invalid'), $count_set['statuses']));
 
         ?>
         <div class="wrap">
@@ -6047,25 +5926,15 @@ class RT_Event_Manager {
             <!-- Summary boxes -->
             <div class="rti-overview-stats" style="display:flex;gap:15px;margin:15px 0;flex-wrap:wrap;">
                 <div class="rti-stat-box" style="background:#fff;border:1px solid #c3c4c7;border-left:4px solid #2271b1;padding:12px 18px;border-radius:3px;min-width:120px;">
-                    <div style="font-size:28px;font-weight:600;color:#2271b1;"><?php echo intval($stat_total); ?></div>
+                    <div style="font-size:28px;font-weight:600;color:#2271b1;"><?php echo intval($counts['total']); ?></div>
                     <div style="color:#646970;font-size:13px;"><?php esc_html_e('Total', 'rt-event-manager'); ?></div>
                 </div>
-                <div class="rti-stat-box" style="background:#fff;border:1px solid #c3c4c7;border-left:4px solid #00a32a;padding:12px 18px;border-radius:3px;min-width:120px;">
-                    <div style="font-size:28px;font-weight:600;color:#00a32a;"><?php echo intval($stat_valid); ?></div>
-                    <div style="color:#646970;font-size:13px;"><?php esc_html_e('Valid', 'rt-event-manager'); ?></div>
+                <?php foreach ($stat_statuses as $skey) : ?>
+                <div class="rti-stat-box" style="background:#fff;border:1px solid #c3c4c7;border-left:4px solid <?php echo esc_attr($status_colors[$skey]); ?>;padding:12px 18px;border-radius:3px;min-width:120px;">
+                    <div style="font-size:28px;font-weight:600;color:<?php echo esc_attr($status_colors[$skey]); ?>;"><?php echo intval(isset($counts['status'][$skey]) ? $counts['status'][$skey] : 0); ?></div>
+                    <div style="color:#646970;font-size:13px;"><?php echo esc_html($status_labels[$skey]); ?></div>
                 </div>
-                <div class="rti-stat-box" style="background:#fff;border:1px solid #c3c4c7;border-left:4px solid #dba617;padding:12px 18px;border-radius:3px;min-width:120px;">
-                    <div style="font-size:28px;font-weight:600;color:#dba617;"><?php echo intval($stat_draft); ?></div>
-                    <div style="color:#646970;font-size:13px;"><?php esc_html_e('Draft', 'rt-event-manager'); ?></div>
-                </div>
-                <div class="rti-stat-box" style="background:#fff;border:1px solid #c3c4c7;border-left:4px solid #2271b1;padding:12px 18px;border-radius:3px;min-width:120px;">
-                    <div style="font-size:28px;font-weight:600;color:#2271b1;"><?php echo intval($stat_checked_in); ?></div>
-                    <div style="color:#646970;font-size:13px;"><?php esc_html_e('Checked In', 'rt-event-manager'); ?></div>
-                </div>
-                <div class="rti-stat-box" style="background:#fff;border:1px solid #c3c4c7;border-left:4px solid #d63638;padding:12px 18px;border-radius:3px;min-width:120px;">
-                    <div style="font-size:28px;font-weight:600;color:#d63638;"><?php echo intval($stat_invalid); ?></div>
-                    <div style="color:#646970;font-size:13px;"><?php esc_html_e('Invalid', 'rt-event-manager'); ?></div>
-                </div>
+                <?php endforeach; ?>
             </div>
 
             <!-- Tickets per RTI Family -->
@@ -6098,6 +5967,8 @@ class RT_Event_Manager {
                     'event'   => array(__('Event', 'rt-event-manager'), '#2271b1'),
                     'pretour' => array(__('Pretour', 'rt-event-manager'), '#8e44ad'),
                     'minor'   => array(__('Future member', 'rt-event-manager'), '#c0392b'),
+                    'daytour' => array(__('Day tour', 'rt-event-manager'), '#16794c'),
+                    'staff'   => array(__('Staff', 'rt-event-manager'), '#1d3557'),
                 );
                 foreach ($kind_meta as $kkey => $km) :
                     $kcount = isset($kind_counts[$kkey]) ? $kind_counts[$kkey] : 0;
@@ -6109,6 +5980,8 @@ class RT_Event_Manager {
                 <?php endforeach; ?>
             </div>
             <?php endif; ?>
+
+            <?php RT_Event_Manager_Ticket_Counts::render_panel(); ?>
 
             <!-- Filters -->
             <form method="get" action="">
@@ -6190,6 +6063,8 @@ class RT_Event_Manager {
                 </div>
             </form>
 
+            <?php RT_Event_Manager_Ticket_Columns::render_panel(); ?>
+
             <!-- Results count -->
             <p class="displaying-num" style="margin:5px 0;">
                 <?php
@@ -6201,27 +6076,19 @@ class RT_Event_Manager {
             </p>
 
             <!-- Tickets table -->
-            <table class="wp-list-table widefat fixed striped" id="rti-overview-table">
+            <?php
+            $columns     = RT_Event_Manager_Ticket_Columns::visible();
+            $can_print   = current_user_can('manage_options');
+            $table_width = array_sum(wp_list_pluck($columns, 'width')) + ($can_print ? 50 : 0);
+            ?>
+            <div class="rti-overview-scroll">
+            <table class="wp-list-table widefat fixed striped" id="rti-overview-table" style="min-width:<?php echo intval($table_width); ?>px;">
                 <thead>
                     <tr>
-                        <th style="width:70px;"><?php esc_html_e('Status', 'rt-event-manager'); ?></th>
-                        <th style="width:60px;"><?php esc_html_e('Order', 'rt-event-manager'); ?></th>
-                        <th style="width:40px;"><?php esc_html_e('#', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('Type', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('Product', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('Main ticket / Guardian', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('Holder Name', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('Ticket Phone', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('Country', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('RTI Family', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('Club', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('Dietary', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('.WORLD ID', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('QR Code', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('Voucher', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('Phone', 'rt-event-manager'); ?></th>
-                        <th><?php esc_html_e('Function / Role', 'rt-event-manager'); ?></th>
-                        <?php if (current_user_can('manage_options')) : ?>
+                        <?php foreach ($columns as $col) : ?>
+                        <th style="width:<?php echo intval($col['width']); ?>px;"><?php echo esc_html($col['label']); ?></th>
+                        <?php endforeach; ?>
+                        <?php if ($can_print) : ?>
                         <th style="width:50px;"><?php esc_html_e('Print', 'rt-event-manager'); ?></th>
                         <?php endif; ?>
                     </tr>
@@ -6229,95 +6096,17 @@ class RT_Event_Manager {
                 <tbody>
                     <?php if (empty($tickets)) : ?>
                         <tr>
-                            <td colspan="<?php echo intval(17 + (current_user_can('manage_options') ? 1 : 0)); ?>" style="text-align:center;color:#999;padding:20px;">
+                            <td colspan="<?php echo intval(count($columns) + ($can_print ? 1 : 0)); ?>" style="text-align:center;color:#999;padding:20px;">
                                 <?php esc_html_e('No tickets found.', 'rt-event-manager'); ?>
                             </td>
                         </tr>
                     <?php else : ?>
-                        <?php foreach ($tickets as $ticket) :
-                            $ticket_num = intval($ticket['ticket_index']) + 1;
-                            $product_name = $ticket['product_name'] ?: __('(deleted)', 'rt-event-manager');
-                            $family_label = ($ticket['rti_family'] !== '' && isset(self::$family_options[absint($ticket['rti_family'])])) ? self::$family_options[absint($ticket['rti_family'])] : '—';
-                            $dietary_label = $ticket['dietary'] ?: '—';
-                            if ($dietary_label === 'none') $dietary_label = 'None';
-                            if ($dietary_label === 'vegetarian') $dietary_label = 'Vegetarian';
-                            if ($dietary_label === 'allergies') {
-                                $dietary_label = 'Allergies';
-                                if (!empty($ticket['allergy_details'])) {
-                                    $dietary_label .= ' (' . $ticket['allergy_details'] . ')';
-                                }
-                            }
-
-                            $ticket_status = isset($ticket['status']) ? $ticket['status'] : 'draft';
-                            $badge_color = isset($status_colors[$ticket_status]) ? $status_colors[$ticket_status] : '#999';
-                            $badge_label = isset($status_labels[$ticket_status]) ? $status_labels[$ticket_status] : ucfirst($ticket_status);
-
-                            $order_edit_url = '';
-                            $billing_country = '';
-                            $ov_buyer_voucher  = '';
-                            $ov_buyer_phone    = '';
-                            $ov_buyer_function = '';
-                            $order = wc_get_order($ticket['order_id']);
-                            if ($order) {
-                                $order_edit_url = $order->get_edit_order_url();
-                                $billing_country = $order->get_billing_country();
-                                $ov_coupon_codes   = $order->get_coupon_codes();
-                                $ov_buyer_voucher  = !empty($ov_coupon_codes) ? implode(', ', $ov_coupon_codes) : '';
-                                $ov_buyer_phone    = $order->get_billing_phone();
-                                $ov_buyer_function = $order->get_meta('_rti_function');
-                            }
-                            $ov_is_first_ticket = intval($ticket['ticket_index']) === 0;
-                        ?>
+                        <?php foreach ($tickets as $ticket) : ?>
                             <tr>
-                                <td>
-                                    <span style="display:inline-block;padding:2px 8px;border-radius:3px;font-size:12px;font-weight:600;color:#fff;background:<?php echo esc_attr($badge_color); ?>;">
-                                        <?php echo esc_html($badge_label); ?>
-                                    </span>
-                                </td>
-                                <td>
-                                    <?php if ($order_edit_url) : ?>
-                                        <a href="<?php echo esc_url($order_edit_url); ?>" title="<?php esc_attr_e('Edit order', 'rt-event-manager'); ?>">
-                                            <strong>#<?php echo esc_html($ticket['order_id']); ?></strong>
-                                        </a>
-                                    <?php else : ?>
-                                        #<?php echo esc_html($ticket['order_id']); ?>
-                                    <?php endif; ?>
-                                </td>
-                                <td><?php echo esc_html($ticket_num); ?></td>
-                                <td><?php echo esc_html(self::ticket_kind_label($ticket)); ?></td>
-                                <td><?php echo esc_html($product_name); ?></td>
-                                <?php $ov_parent_label = self::ticket_parent_label($ticket); ?>
-                                <td><?php echo $ov_parent_label !== '' ? esc_html($ov_parent_label) : '<span style="color:#999;">&mdash;</span>'; ?></td>
-                                <td>
-                                    <?php if (!empty($ticket['holder_name'])) : ?>
-                                        <strong><?php echo esc_html($ticket['holder_name']); ?></strong>
-                                    <?php else : ?>
-                                        <span style="color:#999;">—</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td><?php echo esc_html(!empty($ticket['phone']) ? $ticket['phone'] : '—'); ?></td>
-                                <td><?php echo esc_html($billing_country ?: '—'); ?></td>
-                                <td><?php echo esc_html($family_label); ?></td>
-                                <td><?php echo esc_html($ticket['rti_club'] ?: '—'); ?></td>
-                                <td><?php echo esc_html($dietary_label); ?></td>
-                                <td>
-                                    <?php if (!empty($ticket['world_id'])) : ?>
-                                        <code><?php echo esc_html($ticket['world_id']); ?></code>
-                                    <?php else : ?>
-                                        <span style="color:#999;">—</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td style="max-width:150px;">
-                                    <?php if (!empty($ticket['qr_code_url'])) : ?>
-                                        <code style="font-size:11px;word-break:break-all;"><?php echo esc_html($ticket['qr_code_url']); ?></code>
-                                    <?php else : ?>
-                                        <span style="color:#999;">—</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td><?php echo esc_html($ov_is_first_ticket ? ($ov_buyer_voucher ?: '—') : ''); ?></td>
-                                <td><?php echo esc_html($ov_is_first_ticket ? ($ov_buyer_phone ?: '—') : ''); ?></td>
-                                <td><?php echo esc_html($ov_is_first_ticket ? ($ov_buyer_function ?: '—') : ''); ?></td>
-                                <?php if (current_user_can('manage_options')) :
+                                <?php foreach ($columns as $key => $col) : ?>
+                                <td><?php echo RT_Event_Manager_Ticket_Columns::cell($key, $ticket, $columns, $status_colors); // phpcs:ignore WordPress.Security.EscapeOutput ?></td>
+                                <?php endforeach; ?>
+                                <?php if ($can_print) :
                                     $print_url = add_query_arg(array(
                                         'action'    => 'rti_print_badge',
                                         'ticket_id' => $ticket['id'],
@@ -6335,6 +6124,7 @@ class RT_Event_Manager {
                     <?php endif; ?>
                 </tbody>
             </table>
+            </div>
 
             <?php
             // Pagination
